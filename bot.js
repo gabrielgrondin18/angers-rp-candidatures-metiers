@@ -62,7 +62,7 @@ function jobRow(j) {
   );
 }
 async function panelChannel(guild) {
-  if (PANEL_ID) { const c = await guild.channels.fetch(PANEL_ID).catch(() => null); if (c) return c; }
+  if (PANEL_ID) { const c = await guild.channels.fetch(PANEL_ID).catch(() => null); if (c && c.type === ChannelType.GuildForum) { const active = await c.threads.fetchActive().catch(() => null); let t = active?.threads.find((x) => x.name.includes('Recrutement métiers')); if (!t) { const arch = await c.threads.fetchArchived().catch(() => null); t = arch?.threads.find((x) => x.name.includes('Recrutement métiers')); if (t) await t.setArchived(false).catch(() => {}); } if (!t) t = await c.threads.create({ name: '💼 Recrutement métiers', message: { content: '💼 Panneau des candidatures métiers — les métiers sont publiés ci-dessous.' } }); return t; } if (c) return c; }
   if (data.panelChannelId) { const c = await guild.channels.fetch(data.panelChannelId).catch(() => null); if (c) return c; }
   let c = guild.channels.cache.find((ch) => ch.type === ChannelType.GuildText
     && slug(ch.name).includes('recrutement') && slug(ch.name).includes('metier'));
