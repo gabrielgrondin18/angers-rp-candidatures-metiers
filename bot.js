@@ -8,13 +8,13 @@ import fs from 'node:fs';
 import {
   Client, GatewayIntentBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
   ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits, ChannelType,
-  REST, Routes, SlashCommandBuilder, MessageFlags,
+  REST, Routes, SlashCommandBuilder, MessageFlags, RoleSelectMenuBuilder,
 } from 'discord.js';
 
 const {
   DISCORD_TOKEN, CLIENT_ID, GUILD_ID, OWNER_ID,
   PANEL_CHANNEL_ID, TICKET_CATEGORY_ID, LOG_CHANNEL_ID, PORT = 3000,
-} = process.env;
+} = process.env; const PANEL_ID = PANEL_CHANNEL_ID || '1548676040187187294';
 
 const app = express();
 app.get('/', (_req, res) => res.send('Bot candidatures métiers Angers RP : OK'));
@@ -24,12 +24,12 @@ const DATA_FILE = 'data.json';
 let data = { jobs: [], panelChannelId: null, mainPanelMessageId: null };
 try { data = { ...data, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch {}
 const save = () => fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-const pending = new Map();
+const pending = new Map(); const pendingJobs = new Map();
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages] });
 const slug = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'metier';
-const jobById = (id) => data.jobs.find((j) => j.id === id);
+const jobById = (id) => data.jobs.find((j) => j.id === id); const roleSelectRow = (customId) => new ActionRowBuilder().addComponents(new RoleSelectMenuBuilder().setCustomId(customId).setPlaceholder('Cocher les rôles autorisés (max 5)').setMinValues(0).setMaxValues(5)); const rolesText = (ids) => ids.length ? ids.map((r) => `<@&${r}>`).join(', ') : 'aucun rôle (Gabriel uniquement)';
 const isGabriel = (i) => i.user.id === OWNER_ID || i.user.id === i.guild?.ownerId;
 const canRespond = (i, job) => isGabriel(i)
   || i.memberPermissions?.has(PermissionFlagsBits.Administrator)
@@ -62,7 +62,7 @@ function jobRow(j) {
   );
 }
 async function panelChannel(guild) {
-  if (PANEL_CHANNEL_ID) { const c = await guild.channels.fetch(PANEL_CHANNEL_ID).catch(() => null); if (c) return c; }
+  if (PANEL_ID) { const c = await guild.channels.fetch(PANEL_ID).catch(() => null); if (c) return c; }
   if (data.panelChannelId) { const c = await guild.channels.fetch(data.panelChannelId).catch(() => null); if (c) return c; }
   let c = guild.channels.cache.find((ch) => ch.type === ChannelType.GuildText
     && slug(ch.name).includes('recrutement') && slug(ch.name).includes('metier'));
@@ -80,7 +80,7 @@ async function refreshJobPanel(guild, j) {
   const m = await ch.send(payload);
   j.panelMessageId = m.id; save();
 }
-async function refreshMainPanel(guild) {
+async function restoreJobs(guild) { try { const target = await panelChannel(guild); const chans = [target, ...guild.channels.cache.filter((c) => c.type === ChannelType.GuildText && c.id !== target.id && slug(c.name).includes('recrutement')).values()]; for (const ch of chans) { const msgs = await ch.messages.fetch({ limit: 100 }).catch(() => null); if (!msgs) continue; for (const m of msgs.values()) { if (m.author.id !== client.user.id) continue; const e = m.embeds[0]; if (!e?.title) continue; if (e.title.startsWith('💼 Recrutement métiers')) { if (ch.id === target.id && !data.mainPanelMessageId) data.mainPanelMessageId = m.id; continue; } const match = e.title.match(/^💼 Recrutement — (.+)$/); if (!match) continue; const name = match[1].trim(); const ex = data.jobs.find((j) => j.name.toLowerCase() === name.toLowerCase()); if (ex) { if (ch.id === target.id && !ex.panelMessageId) ex.panelMessageId = m.id; continue; } const desc = e.description || ''; const places = parseInt(desc.match(/Places restantes : \*\*(\d+)\*\*/)?.[1] || '0', 10); const roleField = e.fields?.find((f) => f.name.includes('Rôles'))?.value || ''; const roleIds = [...roleField.matchAll(/<@&(\d+)>/g)].map((x) => x[1]).filter((r) => r !== guild.id); data.jobs.push({ id: slug(name), name, places, open: desc.includes('🟢'), roleIds, panelMessageId: ch.id === target.id ? m.id : null, stats: { received: 0, accepted: 0, refused: 0, closed: 0 } }); console.log(`Métier restauré depuis le panneau : ${name}`); } } save(); } catch (e) { console.error('Restauration métiers :', e.message); } } async function refreshMainPanel(guild) {
   const ch = await panelChannel(guild);
   const embed = new EmbedBuilder().setTitle('💼 Recrutement métiers — Angers RP [WL]')
     .setColor(0x3498db)
@@ -161,14 +161,14 @@ client.once('ready', async () => {
   }
   const guild = GUILD_ID ? await client.guilds.fetch(GUILD_ID).catch(() => null) : client.guilds.cache.first();
   if (guild) {
-    await refreshMainPanel(guild).catch((e) => console.error('Panneau :', e.message));
+    await restoreJobs(guild); await refreshMainPanel(guild).catch((e) => console.error('Panneau :', e.message));
     for (const j of data.jobs) await refreshJobPanel(guild, j).catch(() => {});
   }
 });
 
 client.on('interactionCreate', async (i) => {
   try {
-    if (i.isChatInputCommand()) {
+    if (i.isRoleSelectMenu()) { if (!isGabriel(i)) return refuseConfig(i); const roleIds = i.values.filter((r) => r !== i.guild.id).slice(0, 5); if (i.customId === 'addjob-roles') { const p = pendingJobs.get(i.user.id); if (!p) return i.update({ content: '⏰ Formulaire expiré, recommence avec « Ajouter un métier ».', components: [] }); pendingJobs.delete(i.user.id); const j = await addJob(i.guild, p.name, p.places, roleIds); return i.update({ content: '✅ Métier **' + j.name + '** publié avec ' + j.places + ' places. Rôles autorisés : ' + rolesText(roleIds) + '.', components: [] }); } if (i.customId.startsWith('roles-select:')) { const j = jobById(i.customId.split(':')[1]); if (!j) return i.update({ content: 'Métier introuvable.', components: [] }); j.roleIds = roleIds; save(); await refreshJobPanel(i.guild, j); return i.update({ content: '✅ Rôles de **' + j.name + '** : ' + rolesText(roleIds) + '.', components: [] }); } } if (i.isChatInputCommand()) {
       if (!isGabriel(i)) return refuseConfig(i);
       if (i.commandName === 'panneau-metiers') {
         const ch = await refreshMainPanel(i.guild);
@@ -190,13 +190,13 @@ client.on('interactionCreate', async (i) => {
       }
     }
     if (i.isButton()) {
-      const [action, jobId] = i.customId.split(':');
+      const [action, jobId] = i.customId.split(':'); if (action === 'addjob-noroles') { if (!isGabriel(i)) return refuseConfig(i); const p = pendingJobs.get(i.user.id); if (!p) return i.update({ content: '⏰ Formulaire expiré, recommence avec « Ajouter un métier ».', components: [] }); pendingJobs.delete(i.user.id); const j = await addJob(i.guild, p.name, p.places, []); return i.update({ content: '✅ Métier **' + j.name + '** publié avec ' + j.places + ' places, sans rôle (Gabriel uniquement). Tu pourras cocher des rôles avec le bouton Rôles.', components: [] }); }
       if (action === 'addjob') {
         if (!isGabriel(i)) return refuseConfig(i);
         const m = new ModalBuilder().setCustomId('addjob-modal').setTitle('Ajouter un métier').addComponents(
           field('nom', 'Nom du métier'),
           field('places', 'Nombre de places'),
-          field('roles', 'Rôles autorisés (noms ou IDs, virgules)', TextInputStyle.Short, false));
+          );
         return i.showModal(m);
       }
       if (action === 'continue') {
@@ -225,7 +225,7 @@ client.on('interactionCreate', async (i) => {
             .addComponents(field('places', 'Nombre de places', TextInputStyle.Short, true, j.places));
           return i.showModal(m);
         }
-        const m = new ModalBuilder().setCustomId(`roles-modal:${j.id}`).setTitle(`Rôles — ${j.name}`.slice(0, 45))
+        return i.reply({ content: '👥 Coche les rôles autorisés pour **' + j.name + '** dans la liste ci-dessous (jusqu\u2019à 5) :', components: [roleSelectRow('roles-select:' + j.id)], flags: MessageFlags.Ephemeral }); if (false) { const m = new ModalBuilder().setCustomId(`roles-modal:${j.id}`).setTitle(`Rôles — ${j.name}`.slice(0, 45))
           .addComponents(field('roles', 'Rôles autorisés (noms ou IDs, virgules)', TextInputStyle.Paragraph, false, j.roleIds.join(', ')));
         return i.showModal(m);
       }
@@ -273,9 +273,9 @@ client.on('interactionCreate', async (i) => {
       if (action === 'addjob-modal') {
         if (!isGabriel(i)) return refuseConfig(i);
         const places = Math.max(0, parseInt(i.fields.getTextInputValue('places'), 10) || 0);
-        const j = await addJob(i.guild, i.fields.getTextInputValue('nom').trim(), places,
-          parseRoles(i.guild, i.fields.getTextInputValue('roles')));
-        return i.reply({ content: `✅ Métier **${j.name}** ajouté : ${j.places} places, candidatures ouvertes, rôles : ${j.roleIds.length ? j.roleIds.map((r) => `<@&${r}>`).join(' ') : 'Gabriel uniquement'}.`, flags: MessageFlags.Ephemeral });
+        const name = i.fields.getTextInputValue('nom').trim(); pendingJobs.set(i.user.id, { name, places }); return i.reply({ content: '👥 **' + name + '** (' + places + ' places) — coche les rôles autorisés dans la liste ci-dessous (jusqu\u2019à 5), puis le métier sera publié :', components: [roleSelectRow('addjob-roles'), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('addjob-noroles').setLabel('Publier sans rôle (Gabriel uniquement)').setStyle(ButtonStyle.Secondary))], flags: MessageFlags.Ephemeral }); if (false) { const j = await addJob(i.guild, name, places,
+          parseRoles(i.guild, i.fields.getTextInputValue('roles'))); }
+        if (false) return i.reply({ content: `✅ Métier **${j.name}** ajouté : ${j.places} places, candidatures ouvertes, rôles : ${j.roleIds.length ? j.roleIds.map((r) => `<@&${r}>`).join(' ') : 'Gabriel uniquement'}.`, flags: MessageFlags.Ephemeral });
       }
       if (action === 'places-modal' || action === 'roles-modal') {
         if (!isGabriel(i)) return refuseConfig(i);
