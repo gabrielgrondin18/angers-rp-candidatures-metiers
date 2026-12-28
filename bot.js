@@ -139,7 +139,7 @@ const commands = [
     .addRoleOption((o) => o.setName('role3').setDescription('Rôle autorisé 3'))
     .addRoleOption((o) => o.setName('role4').setDescription('Rôle autorisé 4'))
     .addRoleOption((o) => o.setName('role5').setDescription('Rôle autorisé 5')),
-].map((c) => c.toJSON());
+new SlashCommandBuilder().setName('historique').setDescription('Historique des candidats et réponses (Gabriel / direction)').addStringOption((o) => o.setName('metier').setDescription('Nom du métier, ex. AMBULANCIER')).addUserOption((o) => o.setName('candidat').setDescription('Candidat à retrouver')), ].map((c) => c.toJSON());
 
 async function addJob(guild, name, places, roleIds) {
   let id = slug(name);
@@ -170,7 +170,7 @@ client.on('interactionCreate', async (i) => {
   try {
     if (i.isRoleSelectMenu()) { if (!isGabriel(i)) return refuseConfig(i); const roleIds = i.values.filter((r) => r !== i.guild.id).slice(0, 5); if (i.customId === 'addjob-roles') { const p = pendingJobs.get(i.user.id); if (!p) return i.update({ content: '⏰ Formulaire expiré, recommence avec « Ajouter un métier ».', components: [] }); pendingJobs.delete(i.user.id); const j = await addJob(i.guild, p.name, p.places, roleIds); return i.update({ content: '✅ Métier **' + j.name + '** publié avec ' + j.places + ' places. Rôles autorisés : ' + rolesText(roleIds) + '.', components: [] }); } if (i.customId.startsWith('roles-select:')) { const j = jobById(i.customId.split(':')[1]); if (!j) return i.update({ content: 'Métier introuvable.', components: [] }); j.roleIds = roleIds; save(); await refreshJobPanel(i.guild, j); return i.update({ content: '✅ Rôles de **' + j.name + '** : ' + rolesText(roleIds) + '.', components: [] }); } } if (i.isStringSelectMenu() && i.customId === 'roles-page') { if (!isGabriel(i)) return refuseConfig(i); const p = pendingJobs.get(i.user.id); if (!p) return i.update({ content: '⏰ Formulaire expiré, recommence avec « Ajouter un métier ».', components: [] }); const chunk = sortedRoles(i.guild).slice(p.page * 25, p.page * 25 + 25); p.selected = [...p.selected.filter((id) => !chunk.some((r) => r.id === id)), ...i.values].slice(0, 5); return i.update({ content: rolePickerText(i.guild, p), components: rolePickerRows(i.guild, p) }); } if (i.isChatInputCommand()) {
       if (!isGabriel(i)) return refuseConfig(i);
-      if (i.commandName === 'panneau-metiers') {
+      if (i.commandName === 'historique') return historyReply(i, i.options.getString('metier'), i.options.getUser('candidat')?.id); if (i.commandName === 'panneau-metiers') {
         const ch = await refreshMainPanel(i.guild);
         for (const j of data.jobs) await refreshJobPanel(i.guild, j);
         return i.reply({ content: `✅ Panneau publié dans <#${ch.id}>.`, flags: MessageFlags.Ephemeral });
@@ -252,7 +252,7 @@ client.on('interactionCreate', async (i) => {
         }
         if (action === 'accept') {
           if (job.places <= 0) return i.reply({ content: '🎟️ Plus de places pour ce métier !', flags: MessageFlags.Ephemeral });
-          job.places -= 1; job.stats.accepted += 1;
+          job.places -= 1; job.stats.accepted += 1; job.acceptedIds = [...new Set([...(job.acceptedIds || []), candidateId])]; await history(i.guild, 'Accepté — ' + job.name, 'Candidat : <@' + candidateId + '> — accepté par <@' + i.user.id + '> — métier : **' + job.name + '** — places restantes : ' + job.places + (job.places <= 0 ? ' — candidature fermée automatiquement (personnes trouvées)' : ''));
           const full = job.places <= 0;
           if (full) job.open = false;
           save(); await refreshJobPanel(i.guild, job);
@@ -262,7 +262,7 @@ client.on('interactionCreate', async (i) => {
           if (full) await postStats(i.guild, job, 'Recrutement fermé (plus de places) — statistiques');
           return;
         }
-        job.stats.closed += 1; save();
+        job.stats.closed += 1; save(); await history(i.guild, 'Ticket fermé — ' + job.name, 'Candidat : <@' + candidateId + '> — ticket fermé par <@' + i.user.id + '> — métier : **' + job.name + '**');
         await i.reply(`🔒 Ticket fermé par <@${i.user.id}>. Suppression dans 5 secondes…\n${statsText(job)}`);
         setTimeout(() => i.channel.delete().catch(() => {}), 5000);
         return;
@@ -337,13 +337,13 @@ client.on('interactionCreate', async (i) => {
             { name: 'Qualités', value: p.qualites.slice(0, 1024) });
         const mentions = [OWNER_ID && `<@${OWNER_ID}>`, ...j.roleIds.map((r) => `<@&${r}>`)].filter(Boolean).join(' ');
         await ticket.send({ content: `${mentions} Nouvelle candidature **${j.name}** de <@${i.user.id}> !`, embeds: [embed], components: [ticketRow(j.id, i.user.id, false)] });
-        return i.reply({ content: `✅ Candidature envoyée ! Ton ticket privé : <#${ticket.id}>`, flags: MessageFlags.Ephemeral });
+        await history(i.guild, 'Candidature reçue — ' + job.name, 'Candidat : <@' + i.user.id + '> (' + i.user.username + ') — métier : **' + job.name + '** — ticket : <#' + ticket.id + '>', [{ name: 'Prénom / âge', value: p.prenomAge }, { name: 'Expérience RP', value: p.experience }, { name: 'Motivation', value: p.motivation }, { name: 'Disponibilités', value: p.dispos }]); return i.reply({ content: `✅ Candidature envoyée ! Ton ticket privé : <#${ticket.id}>`, flags: MessageFlags.Ephemeral });
       }
       if (action === 'refuse-modal') {
         const j = jobById(jobId);
         if (!j || !canRespond(i, j)) return i.reply({ content: '⛔ Seuls les rôles autorisés de ce métier (et Gabriel) peuvent donner la réponse.', flags: MessageFlags.Ephemeral });
         const motif = i.fields.getTextInputValue('motif');
-        j.stats.refused += 1; save();
+        j.stats.refused += 1; save(); await history(i.guild, 'Refusé — ' + j.name, 'Candidat : <@' + candidateId + '> — refusé par <@' + i.user.id + '> — métier : **' + j.name + '** — motif : ' + motif);
         await i.reply({ content: `❌ <@${candidateId}> **Candidature refusée** pour **${j.name}** par <@${i.user.id}>.\n**Motif :** ${motif}` });
         await i.message?.edit({ components: [ticketRow(j.id, candidateId, true)] }).catch(() => {});
         await client.users.fetch(candidateId).then((u) => u.send(`❌ Ta candidature **${j.name}** sur Angers RP [WL] est **refusée**. Motif : ${motif}`)).catch(() => {});
