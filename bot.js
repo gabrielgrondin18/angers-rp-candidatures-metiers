@@ -225,7 +225,7 @@ client.on('interactionCreate', async (i) => {
             .addComponents(field('places', 'Nombre de places', TextInputStyle.Short, true, j.places));
           return i.showModal(m);
         }
-        return i.reply({ content: '👥 Coche les rôles autorisés pour **' + j.name + '** dans la liste ci-dessous (jusqu\u2019à 5) :', components: [roleSelectRow('roles-select:' + j.id)], flags: MessageFlags.Ephemeral }); if (false) { const m = new ModalBuilder().setCustomId(`roles-modal:${j.id}`).setTitle(`Rôles — ${j.name}`.slice(0, 45))
+        return i.reply({ content: '👥 Coche les rôles autorisés pour **' + j.name + '** dans la liste ci-dessous (jusqu\u2019à 5) :', components: [roleSelectRow('roles-select:' + j.id)], flags: MessageFlags.Ephemeral }); if (false) { } const m = new ModalBuilder().setCustomId(`roles-modal:${j.id}`).setTitle(`Rôles — ${j.name}`.slice(0, 45))
           .addComponents(field('roles', 'Rôles autorisés (noms ou IDs, virgules)', TextInputStyle.Paragraph, false, j.roleIds.join(', ')));
         return i.showModal(m);
       }
