@@ -1,0 +1,17 @@
+{
+  "name": "angers-rp-candidatures-metiers",
+  "version": "1.0.0",
+  "description": "Bot Discord de candidatures métiers pour Angers RP [WL]",
+  "type": "module",
+  "main": "bot.js",
+  "scripts": {
+    "start": "node bot.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "discord.js": "^14.18.0",
+    "express": "^5.1.0"
+  }
+}
