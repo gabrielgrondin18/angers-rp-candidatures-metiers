@@ -30,7 +30,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBit
 const slug = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'metier';
 const jobById = (id) => data.jobs.find((j) => j.id === id); const roleSelectRow = (customId) => new ActionRowBuilder().addComponents(new RoleSelectMenuBuilder().setCustomId(customId).setPlaceholder('Cocher les rôles autorisés (max 5)').setMinValues(0).setMaxValues(5)); const rolesText = (ids) => ids.length ? ids.map((r) => `<@&${r}>`).join(', ') : 'aucun rôle (Gabriel uniquement)';
-const isGabriel = (i) => i.user.id === OWNER_ID || i.user.id === i.guild?.ownerId;
+const isGabriel = (i) => i.user.id === OWNER_ID || i.user.id === i.guild?.ownerId || i.member?.roles?.cache?.some((r) => slug(r.name).includes('equipe-de-fondation') || slug(r.name).includes('directeur-de-projet'));
 const canRespond = (i, job) => isGabriel(i)
   || i.memberPermissions?.has(PermissionFlagsBits.Administrator)
   || job.roleIds.some((r) => i.member?.roles?.cache?.has(r));
